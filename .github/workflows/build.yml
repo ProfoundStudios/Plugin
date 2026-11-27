@@ -50,6 +50,19 @@ jobs:
       - name: DSP tests (Windows)
         if: runner.os == 'Windows'
         run: ./build/Release/HumTuneDspTests.exe
+      - name: Check the plugin DLL is 64-bit and needs no Visual C++ runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dll = "build/HumTune_artefacts/Release/VST3/HumTune.vst3/Contents/x86_64-win/HumTune.vst3"
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          $deps = & $dumpbin.FullName /dependents $dll
+          $deps
+          $head = & $dumpbin.FullName /headers $dll | Select-String "machine"
+          $head
+          if ($deps -match "VCRUNTIME|MSVCP") { throw "Plugin depends on the Visual C++ runtime" }
+          if (-not ($head -match "x64")) { throw "Plugin is not 64-bit" }
       - name: DSP tests (macOS)
         if: runner.os == 'macOS'
         run: ./build/HumTuneDspTests
@@ -72,17 +85,28 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Package
+      - name: Package (Windows)
         run: |
-          for name in HumTune-Windows-VST3 HumTune-macOS-VST3; do
-            (cd "artifacts/$name" && zip -qr "$GITHUB_WORKSPACE/$name.zip" .)
-          done
-          ls -la *.zip
+          mkdir -p pkg
+          cp -r artifacts/HumTune-Windows-VST3/VST3/HumTune.vst3 pkg/
+          cp artifacts/HumTune-Windows-VST3/Standalone/HumTune.exe pkg/ 2>/dev/null || true
+          printf '%s\r\n' \
+            'HumTune for FL Studio (Windows, 64-bit VST3)' \
+            '' \
+            '1. Close FL Studio.' \
+            '2. Copy the whole "HumTune.vst3" folder into C:\Program Files\Common Files\VST3' \
+            '   so you end up with C:\Program Files\Common Files\VST3\HumTune.vst3\Contents\...' \
+            '3. Open FL Studio > Options > Manage plugins > Find plugins (tick "Verify plugins").' \
+            '4. HumTune appears under Effects. Add it to a mixer track slot.' \
+            '' \
+            'HumTune.exe is a standalone version you can run without FL Studio.' > pkg/INSTALL.txt
+          (cd pkg && zip -qr "$GITHUB_WORKSPACE/HumTune-Windows.zip" .)
+          unzip -l HumTune-Windows.zip
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.release }}
         run: |
-          gh release create "$VERSION" --target "$GITHUB_SHA" HumTune-Windows-VST3.zip HumTune-macOS-VST3.zip \
+          gh release create "$VERSION" --target "$GITHUB_SHA" HumTune-Windows.zip \
             --repo "$GITHUB_REPOSITORY" --title "HumTune $VERSION" \
-            --notes "Windows: copy HumTune.vst3 from the VST3 folder to C:\Program Files\Common Files\VST3, then rescan plugins in FL Studio. macOS: copy HumTune.vst3 to ~/Library/Audio/Plug-Ins/VST3. The Mac build is not signed, so run: xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/HumTune.vst3"
+            --notes "Windows 64-bit VST3 for FL Studio. Unzip, copy the HumTune.vst3 folder into C:\Program Files\Common Files\VST3, then in FL Studio open Options > Manage plugins > Find plugins. See INSTALL.txt in the zip."

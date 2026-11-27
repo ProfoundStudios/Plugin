@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
-project(HumTune VERSION 0.1.0 LANGUAGES C CXX)
+
+# Windows: link the C++ runtime statically, so the plugin loads on machines
+# without the Visual C++ Redistributable installed (a DAW silently skips a
+# plugin whose DLL dependencies are missing).
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+project(HumTune VERSION 0.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
